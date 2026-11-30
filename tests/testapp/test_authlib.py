@@ -17,6 +17,7 @@ from authlib.base_user import BaseUser
 from authlib.facebook import FacebookOAuth2Client
 from authlib.little_auth.models import User
 from authlib.microsoft import MICROSOFT_OAUTH_STATE_SESSION_KEY, MicrosoftOAuth2Client
+from authlib.views import REDIRECT_COOKIE_NAME, retrieve_next
 
 
 try:
@@ -410,6 +411,26 @@ class Test(TestCase):
         FacebookOAuth2Client.get_user_data = lambda self: {"email": "test@example.com"}
         response = client.get("/oauth/facebook/?code=bla")
         self.assertRedirects(response, "/?login=1", fetch_redirect_response=False)
+
+    def test_next_cookie_is_not_quoted(self):
+        """WAFs read a double-quoted path such as ``"/admin/"`` as SQL injection
+        (libinjection fingerprint ``sos``) and block every request sending it."""
+        client = Client()
+        response = client.get("/login/?next=/admin/some/page/?a=1")
+        header = response.cookies[REDIRECT_COOKIE_NAME].OutputString()
+        self.assertNotIn('"', header)
+
+        request = RequestFactory().get("/")
+        request.COOKIES[REDIRECT_COOKIE_NAME] = response.cookies[
+            REDIRECT_COOKIE_NAME
+        ].value
+        self.assertEqual(retrieve_next(request), "/admin/some/page/?a=1")
+
+    def test_next_cookie_checks_decoded_url(self):
+        """An encoded off-host URL must not slip past the host check."""
+        request = RequestFactory().get("/")
+        request.COOKIES[REDIRECT_COOKIE_NAME] = "https%3A%2F%2Fevil.example%2F"
+        self.assertIsNone(retrieve_next(request))
 
     def test_str_and_email_obfuscate(self):
         user = User(email="just-testing@example.com")

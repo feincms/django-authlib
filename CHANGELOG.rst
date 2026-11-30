@@ -6,6 +6,10 @@ Next version
 ============
 
 - Dropped compatibility with Python 3.9.
+- Percent-encoded the ``authlib-next`` cookie. Django wrapped the plain path in
+  double quotes, which web application firewalls using the OWASP Core Rule Set
+  (rule 942100) flag as SQL injection, blocking every request while the cookie
+  was set.
 
 0.22 (2026-10-28)
 =================

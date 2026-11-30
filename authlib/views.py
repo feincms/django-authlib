@@ -1,4 +1,5 @@
 from functools import wraps
+from urllib.parse import quote, unquote
 
 from django import forms
 from django.conf import settings
@@ -28,14 +29,17 @@ def set_next_cookie(view):
             allowed_hosts={request.get_host()},
             require_https=request.is_secure(),
         ):
-            response.set_cookie(REDIRECT_COOKIE_NAME, next, max_age=600)
+            # Percent-encoded so that Django doesn't wrap the value in double
+            # quotes; WAFs (OWASP CRS rule 942100) read a quoted path as SQL.
+            response.set_cookie(REDIRECT_COOKIE_NAME, quote(next, safe=""), max_age=600)
         return response
 
     return fn
 
 
 def retrieve_next(request):
-    next = request.COOKIES.get(REDIRECT_COOKIE_NAME)
+    if next := request.COOKIES.get(REDIRECT_COOKIE_NAME):
+        next = unquote(next)
     return (
         next
         if url_has_allowed_host_and_scheme(

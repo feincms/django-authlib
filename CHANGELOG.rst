@@ -5,6 +5,9 @@ Change log
 Next version
 ============
 
+0.23 (2026-11-30)
+=================
+
 - Dropped compatibility with Python 3.9.
 - Percent-encoded the ``authlib-next`` cookie. Django wrapped the plain path in
   double quotes, which web application firewalls using the OWASP Core Rule Set

@@ -5,6 +5,9 @@ Change log
 Next version
 ============
 
+0.24a2 (2026-12-10)
+===================
+
 - Added a timeout (``OIDCClient.timeout``, 10 seconds) to the token exchange
   of OpenID Connect logins, which had none, and used it for fetching the
   discovery document as well. A provider which accepted the connection but

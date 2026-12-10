@@ -2,6 +2,7 @@ import base64
 import hashlib
 import json
 import time
+from unittest.mock import patch
 from urllib.parse import parse_qs, parse_qsl, urlparse
 
 import requests_mock
@@ -9,6 +10,7 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.core.cache import cache
 from django.test import Client, RequestFactory, TestCase
 
+from authlib.google import GoogleOAuth2Client
 from authlib.little_auth.models import User
 from authlib.oidc import OIDC_OAUTH_STATE_SESSION_KEY
 from testapp.urls import ExampleOIDCClient
@@ -197,3 +199,31 @@ class OIDCTest(TestCase):
         self.assertEqual(client._parse_id_token(id_token()[:-10] + "."), {})
         self.assertEqual(client._parse_id_token("a.WzFd.c"), {})  # [1]
         self.assertEqual(client._parse_id_token(id_token(a=1)), {"a": 1})
+
+    def test_discovery_failure_in_view(self):
+        self.mocker.get(f"{ISSUER}/.well-known/openid-configuration", status_code=503)
+        with self.assertLogs("authlib", "ERROR") as logs:
+            response = Client().get("/oauth/oidc/")
+        self.assertRedirects(response, "/login/", fetch_redirect_response=False)
+        self.assertEqual(
+            [str(m) for m in response.wsgi_request._messages],
+            ["Could not start the login with the provider. Please try again later."],
+        )
+        self.assertIn("503", logs.output[0])
+
+    def test_start_failure_in_admin_view(self):
+        with (
+            patch.object(
+                GoogleOAuth2Client,
+                "get_authentication_url",
+                side_effect=ConnectionError("internal.example.com unreachable"),
+            ),
+            self.assertLogs("authlib.admin_oauth", "ERROR"),
+        ):
+            response = Client().get("/admin/__oauth__/")
+        self.assertRedirects(response, "/admin/login/", fetch_redirect_response=False)
+        messages = [str(m) for m in response.wsgi_request._messages]
+        self.assertEqual(
+            messages,
+            ["Could not start the login with the provider. Please try again later."],
+        )

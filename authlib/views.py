@@ -1,3 +1,4 @@
+import logging
 from functools import wraps
 from urllib.parse import quote, unquote
 
@@ -17,7 +18,12 @@ from authlib._compat import login_not_required
 from authlib.email import decode, send_registration_mail
 
 
+logger = logging.getLogger("authlib")
+
 REDIRECT_COOKIE_NAME = "authlib-next"
+LOGIN_START_FAILED = gettext_lazy(
+    "Could not start the login with the provider. Please try again later."
+)
 
 
 def set_next_cookie(view):
@@ -117,7 +123,14 @@ def oauth2(
     client = client_class(request)
 
     if all(key not in request.GET for key in ("code", "oauth_token")):
-        return redirect(client.get_authentication_url())
+        try:
+            return redirect(client.get_authentication_url())
+        except Exception:
+            # E.g. the OpenID Connect discovery document couldn't be fetched.
+            # Not shown to the visitor, the message may contain internals.
+            logger.exception("Starting the OAuth login failed")
+            messages.error(request, LOGIN_START_FAILED)
+            return redirect("login")
 
     try:
         user_data = client.get_user_data()

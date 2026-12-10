@@ -14,6 +14,10 @@ Next version
 - Built ``MicrosoftOAuth2Client`` on ``OIDCClient`` as well. The ID token's
   issuer has to name the tenant in its ``tid`` claim, as Microsoft documents
   for multi-tenant applications.
+- Showed an error message instead of crashing when the OAuth views can't build
+  the authorization URL, e.g. because the OpenID Connect provider's discovery
+  document can't be fetched. The exception is logged to the ``authlib``
+  (``authlib.admin_oauth`` for the admin) logger.
 
 0.23 (2026-11-30)
 =================

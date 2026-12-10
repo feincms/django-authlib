@@ -61,6 +61,10 @@ msgstr "standard"
 msgid "role"
 msgstr "Rolle"
 
+#: authlib/views.py
+msgid "Could not start the login with the provider. Please try again later."
+msgstr "Die Anmeldung beim Anbieter konnte nicht gestartet werden. Bitte später nochmals versuchen."
+
 #: authlib/views.py:115
 msgid "Error while fetching user data. Please try again."
 msgstr "Fehler während Abholen der Nutzerdaten. Bitte nochmals versuchen."

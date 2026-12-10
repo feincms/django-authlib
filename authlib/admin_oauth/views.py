@@ -11,7 +11,7 @@ from django.utils.translation import gettext as _
 from django.views.decorators.cache import never_cache
 
 from authlib.admin_oauth.checks import accepts_user_data
-from authlib.views import retrieve_next, set_next_cookie
+from authlib.views import LOGIN_START_FAILED, retrieve_next, set_next_cookie
 
 
 logger = logging.getLogger("authlib.admin_oauth")
@@ -49,7 +49,14 @@ def admin_oauth(request, client_class=None):
     client = client_class(request, authorization_params=authorization_params)
 
     if all(key not in request.GET for key in ("code", "oauth_token")):
-        return redirect(client.get_authentication_url())
+        try:
+            return redirect(client.get_authentication_url())
+        except Exception:
+            # E.g. the OpenID Connect discovery document couldn't be fetched.
+            # Not shown to the visitor, the message may contain internals.
+            logger.exception("Starting the OAuth login failed")
+            messages.error(request, LOGIN_START_FAILED)
+            return redirect("admin:login")
 
     try:
         user_data = client.get_user_data()

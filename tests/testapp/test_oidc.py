@@ -227,3 +227,35 @@ class OIDCTest(TestCase):
             messages,
             ["Could not start the login with the provider. Please try again later."],
         )
+
+    def test_token(self):
+        request = RequestFactory().get("/oauth/oidc/")
+        request.session = SessionStore()
+        start = ExampleOIDCClient(request)
+        params = dict(parse_qsl(urlparse(start.get_authentication_url()).query))
+        self.assertIsNone(start.token)
+        pending = request.session[OIDC_OAUTH_STATE_SESSION_KEY]
+
+        def callback():
+            # A fresh callback for the same pending login each time.
+            callback_request = RequestFactory().get(
+                f"/oauth/oidc/?code=bla&state={params['state']}"
+            )
+            callback_request.session = request.session
+            request.session[OIDC_OAUTH_STATE_SESSION_KEY] = pending
+            return ExampleOIDCClient(callback_request)
+
+        # Not exposed when the ID token is rejected.
+        self.mock_token(id_token=id_token(**valid_claims("forged")), refresh_token="r")
+        client = callback()
+        with self.assertRaisesRegex(ValueError, "different login"):
+            client.get_user_data()
+        self.assertIsNone(client.token)
+
+        token = id_token(**valid_claims(params["nonce"]))
+        self.mock_token(id_token=token, refresh_token="r")
+        client = callback()
+        client.get_user_data()
+        self.assertEqual(client.token["access_token"], "123")
+        self.assertEqual(client.token["refresh_token"], "r")
+        self.assertEqual(client.token["id_token"], token)

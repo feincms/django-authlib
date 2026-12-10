@@ -99,6 +99,11 @@ at the provider aren't supported.
 The Google and Microsoft clients are subclasses of ``OIDCClient``, so the same
 applies to them.
 
+After ``get_user_data()`` succeeded, ``client.token`` holds the provider's
+token response (access token, refresh token, ID token, ...), e.g. for a view
+of your own which needs more than the email address. It's ``None`` until the
+ID token was validated. The tokens are credentials: don't log them.
+
 .. note::
     If you want to use OAuth2 providers in development mode (without HTTPS) you
     could add the following lines to your ``settings.py``:

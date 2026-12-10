@@ -59,7 +59,10 @@ Published to PyPI as `django-authlib`. Repo: feincms/django-authlib.
 - `authlib/oidc.py` — `OIDCClient`, a generic OpenID Connect client
   (discovery, PKCE, `nonce`, ID token claim checks). Configured by settings
   (`OIDC_ISSUER`, ...) or subclass attributes; all per-login values live in
-  one dict under `session_key`, popped on the callback. The ID token's
+  one dict under `session_key`, popped on the callback. `client.token`
+  exposes the token response, but only after `validate_claims()` passed —
+  for projects like 002.lmvz.ch which need the refresh/access token, not
+  just `get_user_data()`'s email. The ID token's
   signature is deliberately not verified (no JWKS, no crypto dependency):
   it comes straight from the token endpoint over TLS, which OIDC Core
   3.1.3.7 accepts. Refresh tokens, RP-initiated and back-channel logout

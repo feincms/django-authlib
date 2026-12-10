@@ -18,6 +18,8 @@ Next version
   the authorization URL, e.g. because the OpenID Connect provider's discovery
   document can't be fetched. The exception is logged to the ``authlib``
   (``authlib.admin_oauth`` for the admin) logger.
+- Exposed the token response as ``OIDCClient.token`` once ``get_user_data()``
+  validated it.
 
 0.23 (2026-11-30)
 =================

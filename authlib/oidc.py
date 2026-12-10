@@ -78,6 +78,8 @@ class OIDCClient:
         )
         self._login_hint = login_hint
         self._authorization_params = dict(authorization_params or {})
+        # The token response, once get_user_data() validated it.
+        self.token = None
 
     def get_configuration(self):
         """Return the provider's discovery document, cached"""
@@ -144,6 +146,9 @@ class OIDCClient:
             raise ValueError("The token response contains no ID token.")
         claims = self._parse_id_token(id_token)
         self.validate_claims(claims)
+        # Only exposed once the ID token proved that the response belongs to
+        # this login. It contains credentials: don't log it.
+        self.token = token
         return self.get_user_data_from_claims(claims)
 
     def _parse_id_token(self, id_token):

@@ -96,6 +96,9 @@ email address is only used when the ``email_verified`` claim is true; override
 ``get_user_data_from_claims()`` to change that. Refresh tokens and logging out
 at the provider aren't supported.
 
+The Google and Microsoft clients are subclasses of ``OIDCClient``, so the same
+applies to them.
+
 .. note::
     If you want to use OAuth2 providers in development mode (without HTTPS) you
     could add the following lines to your ``settings.py``:

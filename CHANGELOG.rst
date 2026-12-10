@@ -11,6 +11,9 @@ Next version
 - Built ``GoogleOAuth2Client`` on ``OIDCClient``: Google logins now use PKCE
   and a ``nonce`` and check the ID token's issuer, audience and expiry. Logins
   started before the upgrade fail once and have to be restarted.
+- Built ``MicrosoftOAuth2Client`` on ``OIDCClient`` as well. The ID token's
+  issuer has to name the tenant in its ``tid`` claim, as Microsoft documents
+  for multi-tenant applications.
 
 0.23 (2026-11-30)
 =================

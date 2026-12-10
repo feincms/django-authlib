@@ -50,7 +50,11 @@ Published to PyPI as `django-authlib`. Repo: feincms/django-authlib.
 - `authlib/google.py`, `authlib/microsoft.py`, `authlib/facebook.py`,
   `authlib/twitter.py` — one OAuth client class per provider. Google is an
   `OIDCClient` subclass (see below) with fixed endpoints, so no discovery
-  request; it accepts both issuer forms Google documents. Facebook and
+  request; it accepts both issuer forms Google documents. Microsoft is one
+  too: endpoints derived from `tenant`, the issuer validated against the
+  token's own `tid` (with `common` any tenant can sign in, so there's no
+  fixed issuer), and the `xms_edov` email logic in
+  `get_user_data_from_claims()`. Facebook and
   Twitter aren't OpenID Connect and stay self-contained.
 - `authlib/oidc.py` — `OIDCClient`, a generic OpenID Connect client
   (discovery, PKCE, `nonce`, ID token claim checks). Configured by settings

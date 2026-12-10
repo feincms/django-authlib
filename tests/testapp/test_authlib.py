@@ -582,13 +582,42 @@ class MicrosoftOAuth2Test(TestCase):
         request.session = SessionStore()
         return request
 
-    def _create_id_token(self, username, name, **claims):
-        payload = {"preferred_username": username, "name": name, "email": username}
-        payload |= claims
-        encoded_payload = (
-            base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
-        )
-        return f"header.{encoded_payload}.signature"
+    def _token_response(self, username, name, **claims):
+        """
+        Returns a ``requests_mock`` callback for the token endpoint whose ID
+        token carries the given claims and those of a valid response for the
+        pending login, ``self.nonce`` included, which is only known once the
+        login has started.
+        """
+        tid = "9188040d-6c67-4c5b-b112-36a304b66dad"
+
+        def callback(request, context):
+            payload = {
+                "iss": f"https://login.microsoftonline.com/{tid}/v2.0",
+                "tid": tid,
+                "aud": settings.MICROSOFT_CLIENT_ID,
+                "exp": time.time() + 300,
+                "nonce": self.nonce,
+                "preferred_username": username,
+                "name": name,
+                "email": username,
+            } | claims
+            encoded_payload = (
+                base64.urlsafe_b64encode(json.dumps(payload).encode())
+                .decode()
+                .rstrip("=")
+            )
+            return {
+                "access_token": "mock_token",
+                "id_token": f"header.{encoded_payload}.signature",
+            }
+
+        return callback
+
+    def _start(self, client):
+        state = start_oauth(client, "/oauth/microsoft/")
+        self.nonce = client.session[MICROSOFT_OAUTH_STATE_SESSION_KEY]["nonce"]
+        return state
 
     def _authorized_client(self, code="test_code"):
         """
@@ -598,7 +627,9 @@ class MicrosoftOAuth2Test(TestCase):
         """
         start_request = self._create_request("/oauth/microsoft/")
         MicrosoftOAuth2Client(start_request).get_authentication_url()
-        state = start_request.session[MICROSOFT_OAUTH_STATE_SESSION_KEY]
+        pending = start_request.session[MICROSOFT_OAUTH_STATE_SESSION_KEY]
+        state = pending["state"]
+        self.nonce = pending["nonce"]
 
         callback_request = self._create_request(
             f"/oauth/microsoft/?code={code}&state={state}"
@@ -644,10 +675,10 @@ class MicrosoftOAuth2Test(TestCase):
 
     @requests_mock.Mocker()
     def test_microsoft_oauth2_get_user_data_success(self, m):
-        id_token = self._create_id_token("test@example.com", "Test User")
+        token_response = self._token_response("test@example.com", "Test User")
         m.post(
             "https://login.microsoftonline.com/common/oauth2/v2.0/token",
-            json={"access_token": "mock_token", "id_token": id_token},
+            json=token_response,
         )
 
         microsoft_client = self._authorized_client()
@@ -658,10 +689,10 @@ class MicrosoftOAuth2Test(TestCase):
 
     @requests_mock.Mocker()
     def test_microsoft_oauth2_get_user_data_missing_email(self, m):
-        id_token = self._create_id_token(None, "Test User")
+        token_response = self._token_response(None, "Test User")
         m.post(
             "https://login.microsoftonline.com/common/oauth2/v2.0/token",
-            json={"access_token": "mock_token", "id_token": id_token},
+            json=token_response,
         )
 
         microsoft_client = self._authorized_client()
@@ -673,12 +704,12 @@ class MicrosoftOAuth2Test(TestCase):
         # preferred_username isn't an email address (e.g. a phone number),
         # and nothing says that the email claim is verified -- anyone
         # administering some tenant can set it to whatever they like.
-        id_token = self._create_id_token(
+        token_response = self._token_response(
             "+41790000000", "Test User", email="victim@example.com"
         )
         m.post(
             "https://login.microsoftonline.com/common/oauth2/v2.0/token",
-            json={"access_token": "mock_token", "id_token": id_token},
+            json=token_response,
         )
 
         user_data = self._authorized_client().get_user_data()
@@ -686,12 +717,12 @@ class MicrosoftOAuth2Test(TestCase):
 
     @requests_mock.Mocker()
     def test_microsoft_oauth2_verified_email_claim(self, m):
-        id_token = self._create_id_token(
+        token_response = self._token_response(
             "+41790000000", "Test User", email="test@example.com", xms_edov=True
         )
         m.post(
             "https://login.microsoftonline.com/common/oauth2/v2.0/token",
-            json={"access_token": "mock_token", "id_token": id_token},
+            json=token_response,
         )
 
         user_data = self._authorized_client().get_user_data()
@@ -701,10 +732,10 @@ class MicrosoftOAuth2Test(TestCase):
 
     @requests_mock.Mocker()
     def test_microsoft_oauth2_get_user_data_missing_full_name(self, m):
-        id_token = self._create_id_token("test@example.com", None)
+        token_response = self._token_response("test@example.com", None)
         m.post(
             "https://login.microsoftonline.com/common/oauth2/v2.0/token",
-            json={"access_token": "mock_token", "id_token": id_token},
+            json=token_response,
         )
 
         microsoft_client = self._authorized_client()
@@ -713,14 +744,14 @@ class MicrosoftOAuth2Test(TestCase):
 
     @requests_mock.Mocker()
     def test_microsoft_oauth2_flow_integration(self, m):
-        id_token = self._create_id_token("microsoft@example.com", "Microsoft User")
+        token_response = self._token_response("microsoft@example.com", "Microsoft User")
         m.post(
             "https://login.microsoftonline.com/common/oauth2/v2.0/token",
-            json={"access_token": "mock_token", "id_token": id_token},
+            json=token_response,
         )
 
         client = Client()
-        state = start_oauth(client, "/oauth/microsoft/")
+        state = self._start(client)
         response = client.get(f"/oauth/microsoft/?code=test_code&state={state}")
         self.assertRedirects(response, "/?login=1", fetch_redirect_response=False)
         self.assertEqual(
@@ -730,14 +761,14 @@ class MicrosoftOAuth2Test(TestCase):
 
     @requests_mock.Mocker()
     def test_microsoft_oauth2_flow_no_email(self, m):
-        id_token = self._create_id_token(None, "Microsoft User")
+        token_response = self._token_response(None, "Microsoft User")
         m.post(
             "https://login.microsoftonline.com/common/oauth2/v2.0/token",
-            json={"access_token": "mock_token", "id_token": id_token},
+            json=token_response,
         )
 
         client = Client()
-        state = start_oauth(client, "/oauth/microsoft/")
+        state = self._start(client)
         response = client.get(f"/oauth/microsoft/?code=test_code&state={state}")
         self.assertRedirects(response, "/login/", fetch_redirect_response=False)
         messages = [str(msg) for msg in response.wsgi_request._messages]
@@ -747,14 +778,14 @@ class MicrosoftOAuth2Test(TestCase):
     def test_microsoft_oauth2_flow_inactive_user(self, m):
         User.objects.create(email="inactive@example.com", is_active=False)
 
-        id_token = self._create_id_token("inactive@example.com", "Inactive User")
+        token_response = self._token_response("inactive@example.com", "Inactive User")
         m.post(
             "https://login.microsoftonline.com/common/oauth2/v2.0/token",
-            json={"access_token": "mock_token", "id_token": id_token},
+            json=token_response,
         )
 
         client = Client()
-        state = start_oauth(client, "/oauth/microsoft/")
+        state = self._start(client)
         response = client.get(f"/oauth/microsoft/?code=test_code&state={state}")
         self.assertRedirects(response, "/login/", fetch_redirect_response=False)
         messages = [str(msg) for msg in response.wsgi_request._messages]
@@ -772,6 +803,46 @@ class MicrosoftOAuth2Test(TestCase):
         self.assertEqual(params["response_type"], "code")
         self.assertEqual(params["redirect_uri"], "http://testserver/oauth/microsoft/")
         self.assertIn("scope", params)
+        self.assertEqual(params["code_challenge_method"], "S256")
+        self.assertIn("code_challenge", params)
+        self.assertIn("nonce", params)
+
+    def test_microsoft_oauth2_id_token_checks(self):
+        tenant = "72f988bf-86f1-41af-91ab-2d7cd011db47"
+        cases = [
+            # A work account of some tenant.
+            (
+                {
+                    "tid": tenant,
+                    "iss": f"https://login.microsoftonline.com/{tenant}/v2.0",
+                },
+                None,
+            ),
+            # The issuer has to name the token's own tenant.
+            (
+                {"tid": tenant, "iss": "https://login.microsoftonline.com/other/v2.0"},
+                "unexpected issuer",
+            ),
+            ({"tid": None}, "unexpected issuer"),
+            ({"iss": "https://sts.windows.net/x/"}, "unexpected issuer"),
+            ({"aud": "someone-else"}, "different client"),
+            ({"exp": time.time() - 3600}, "expired"),
+            ({"nonce": "forged"}, "different login"),
+        ]
+        for claims, error in cases:
+            with self.subTest(claims=claims), requests_mock.Mocker() as m:
+                m.post(
+                    "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+                    json=self._token_response("test@example.com", "Test", **claims),
+                )
+                microsoft_client = self._authorized_client()
+                if error:
+                    with self.assertRaisesRegex(ValueError, error):
+                        microsoft_client.get_user_data()
+                else:
+                    self.assertEqual(
+                        microsoft_client.get_user_data()["email"], "test@example.com"
+                    )
 
     def test_parse_id_token_exceptions(self):
         request = self._create_request()

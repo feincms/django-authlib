@@ -5,6 +5,9 @@ Change log
 Next version
 ============
 
+0.24a1 (2026-12-10)
+===================
+
 - Added ``authlib.oidc.OIDCClient``, a client for any OpenID Connect provider
   (e.g. Keycloak) which uses PKCE and a ``nonce`` and validates the ID token's
   claims.

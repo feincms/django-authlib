@@ -101,6 +101,10 @@ class OIDCTest(TestCase):
         # The discovery document was fetched once and cached.
         self.assertEqual(self.discovery.call_count, 1)
 
+        # Neither request can hang forever.
+        self.assertEqual(self.discovery.last_request.timeout, 10)
+        self.assertEqual(token.last_request.timeout, 10)
+
     def test_rejected_claims(self):
         cases = [
             ({"iss": "https://evil.example.com"}, "unexpected issuer"),

@@ -5,6 +5,11 @@ Change log
 Next version
 ============
 
+- Added a timeout (``OIDCClient.timeout``, 10 seconds) to the token exchange
+  of OpenID Connect logins, which had none, and used it for fetching the
+  discovery document as well. A provider which accepted the connection but
+  never answered kept the login request waiting forever.
+
 0.24a1 (2026-12-10)
 ===================
 

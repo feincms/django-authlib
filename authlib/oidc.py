@@ -55,6 +55,10 @@ class OIDCClient:
 
     session_key = OIDC_OAUTH_STATE_SESSION_KEY
     discovery_timeout = 3600
+    # Seconds to wait for the provider, for the discovery document and the
+    # token exchange alike. Without one, a provider which accepts connections
+    # but never answers would keep the request (and its thread) forever.
+    timeout = 10
     # Allowed clock skew in seconds when checking the ID token's expiry.
     leeway = 60
 
@@ -87,7 +91,7 @@ class OIDCClient:
         if (configuration := cache.get(cache_key)) is None:
             response = requests.get(
                 f"{self.issuer.rstrip('/')}/.well-known/openid-configuration",
-                timeout=10,
+                timeout=self.timeout,
             )
             response.raise_for_status()
             configuration = response.json()
@@ -141,6 +145,7 @@ class OIDCClient:
                 self._request.get_full_path()
             ),
             code_verifier=self._pending["code_verifier"],
+            timeout=self.timeout,
         )
         if not (id_token := token.get("id_token")):
             raise ValueError("The token response contains no ID token.")

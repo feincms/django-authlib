@@ -72,6 +72,30 @@ registration if you need that fallback.
 Note that you have to configure the Twitter app to allow email access,
 this is not enabled by default.
 
+``authlib.oidc.OIDCClient`` logs in through any OpenID Connect provider (e.g.
+Keycloak) using the authorization code flow. It is configured with the
+``OIDC_ISSUER``, ``OIDC_CLIENT_ID`` and ``OIDC_CLIENT_SECRET`` settings, and
+fetches the endpoints from the issuer's ``.well-known/openid-configuration``
+(cached for an hour). Subclass it to log in through more than one provider:
+
+.. code-block:: python
+
+    from authlib.oidc import OIDCClient
+
+    class KeycloakClient(OIDCClient):
+        issuer = "https://sso.example.com/realms/example"
+        client_id = "example"
+        client_secret = env("KEYCLOAK_CLIENT_SECRET")
+        # Keep the pending login of each provider apart.
+        session_key = "keycloak-oauth-state"
+
+Every login uses PKCE and a ``nonce``, and the ID token's issuer, audience,
+expiry and nonce are checked. Its signature isn't, since the token comes
+straight from the token endpoint over TLS; don't store it for later use. The
+email address is only used when the ``email_verified`` claim is true; override
+``get_user_data_from_claims()`` to change that. Refresh tokens and logging out
+at the provider aren't supported.
+
 .. note::
     If you want to use OAuth2 providers in development mode (without HTTPS) you
     could add the following lines to your ``settings.py``:

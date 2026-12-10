@@ -6,8 +6,15 @@ from authlib import views
 from authlib.facebook import FacebookOAuth2Client
 from authlib.google import GoogleOAuth2Client
 from authlib.microsoft import MicrosoftOAuth2Client
+from authlib.oidc import OIDCClient
 from authlib.twitter import TwitterOAuthClient
 from testapp.views import custom_verification, custom_verification_code
+
+
+class ExampleOIDCClient(OIDCClient):
+    issuer = "https://idp.example.com/realms/test"
+    client_id = "test-client"
+    client_secret = "test-secret"
 
 
 urlpatterns = [
@@ -32,6 +39,12 @@ urlpatterns = [
         views.oauth2,
         {"client_class": MicrosoftOAuth2Client},
         name="accounts_oauth_microsoft",
+    ),
+    path(
+        "oauth/oidc/",
+        views.oauth2,
+        {"client_class": ExampleOIDCClient},
+        name="accounts_oauth_oidc",
     ),
     path(
         "oauth/twitter/",

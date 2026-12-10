@@ -52,6 +52,15 @@ Published to PyPI as `django-authlib`. Repo: feincms/django-authlib.
   self-contained (no shared base class — small duplication like the base64
   padding helper across google.py/microsoft.py is the accepted style here,
   not an oversight).
+- `authlib/oidc.py` — `OIDCClient`, a generic OpenID Connect client
+  (discovery, PKCE, `nonce`, ID token claim checks). Configured by settings
+  (`OIDC_ISSUER`, ...) or subclass attributes; all per-login values live in
+  one dict under `session_key`, popped on the callback. The ID token's
+  signature is deliberately not verified (no JWKS, no crypto dependency):
+  it comes straight from the token endpoint over TLS, which OIDC Core
+  3.1.3.7 accepts. Refresh tokens, RP-initiated and back-channel logout
+  (the rest of issue #48) are out of scope: authlib doesn't keep tokens or a
+  `sid` → session mapping after the login.
 - `authlib/admin_oauth/passwords.py` — `disable_passwords(admin.site)` for
   SSO-only admin sites (login form without inputs, password change page
   replaced by an explanation), plus the two forms it installs.

@@ -38,7 +38,9 @@ class DisabledPasswordsTest(TestCase):
 
     def test_single_sign_on_still_works(self):
         state = start_oauth(self.client, "/admin/__oauth__/")
-        with google_oauth_data({"email": "admin@example.com", "email_verified": True}):
+        with google_oauth_data(
+            self.client, {"email": "admin@example.com", "email_verified": True}
+        ):
             response = self.client.get(f"/admin/__oauth__/?code=bla&state={state}")
         self.assertRedirects(response, "/admin/")
         self.assertEqual(self.client.get("/admin/little_auth/").status_code, 200)

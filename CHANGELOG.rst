@@ -8,6 +8,9 @@ Next version
 - Added ``authlib.oidc.OIDCClient``, a client for any OpenID Connect provider
   (e.g. Keycloak) which uses PKCE and a ``nonce`` and validates the ID token's
   claims.
+- Built ``GoogleOAuth2Client`` on ``OIDCClient``: Google logins now use PKCE
+  and a ``nonce`` and check the ID token's issuer, audience and expiry. Logins
+  started before the upgrade fail once and have to be restarted.
 
 0.23 (2026-11-30)
 =================

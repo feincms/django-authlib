@@ -48,10 +48,10 @@ Published to PyPI as `django-authlib`. Repo: feincms/django-authlib.
   and mail rendering (`render_to_mail`, subject = first non-empty line of the
   `.txt` template, body = the rest).
 - `authlib/google.py`, `authlib/microsoft.py`, `authlib/facebook.py`,
-  `authlib/twitter.py` — one OAuth client class per provider, each
-  self-contained (no shared base class — small duplication like the base64
-  padding helper across google.py/microsoft.py is the accepted style here,
-  not an oversight).
+  `authlib/twitter.py` — one OAuth client class per provider. Google is an
+  `OIDCClient` subclass (see below) with fixed endpoints, so no discovery
+  request; it accepts both issuer forms Google documents. Facebook and
+  Twitter aren't OpenID Connect and stay self-contained.
 - `authlib/oidc.py` — `OIDCClient`, a generic OpenID Connect client
   (discovery, PKCE, `nonce`, ID token claim checks). Configured by settings
   (`OIDC_ISSUER`, ...) or subclass attributes; all per-login values live in

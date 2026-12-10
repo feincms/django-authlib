@@ -1,5 +1,6 @@
 import base64
 import json
+import time
 import warnings
 from contextlib import contextmanager
 from unittest import skipUnless
@@ -15,6 +16,7 @@ from django.utils.translation import deactivate_all
 
 from authlib.base_user import BaseUser
 from authlib.facebook import FacebookOAuth2Client
+from authlib.google import GOOGLE_OAUTH_STATE_SESSION_KEY
 from authlib.little_auth.models import User
 from authlib.microsoft import MICROSOFT_OAUTH_STATE_SESSION_KEY, MicrosoftOAuth2Client
 from authlib.views import REDIRECT_COOKIE_NAME, retrieve_next
@@ -43,7 +45,19 @@ def create_user_without_data(request, email):
 
 
 @contextmanager
-def google_oauth_data(data):
+def google_oauth_data(client, data):
+    """
+    Mocks Google's token endpoint, returning an ID token with ``data`` and
+    the claims a valid response for the login pending in ``client``'s
+    session carries (issuer, audience, expiry, nonce).
+    """
+    pending = client.session.get(GOOGLE_OAUTH_STATE_SESSION_KEY) or {}
+    data = {
+        "iss": "https://accounts.google.com",
+        "aud": settings.GOOGLE_CLIENT_ID,
+        "exp": time.time() + 300,
+        "nonce": pending.get("nonce"),
+    } | data
     with requests_mock.Mocker() as m:
         jwt = (
             base64.urlsafe_b64encode(json.dumps(data).encode("utf-8"))
@@ -119,7 +133,9 @@ class Test(TestCase):
         )
         state = dict(parse_qsl(urlparse(response["Location"]).query))["state"]
 
-        with google_oauth_data({"email": "blaaa@example.com", "email_verified": True}):
+        with google_oauth_data(
+            client, {"email": "blaaa@example.com", "email_verified": True}
+        ):
             response = client.get(f"/admin/__oauth__/?code=bla&state={state}")
         self.assertRedirects(response, "/admin/little_auth/")
 
@@ -172,7 +188,7 @@ class Test(TestCase):
     def test_admin_oauth_no_data(self):
         client = Client()
         state = start_oauth(client, "/admin/__oauth__/")
-        with google_oauth_data({}):
+        with google_oauth_data(client, {}):
             response = client.get(f"/admin/__oauth__/?code=bla&state={state}")
 
         self.assertRedirects(response, "/admin/login/")
@@ -183,7 +199,9 @@ class Test(TestCase):
     def test_admin_oauth_match(self):
         client = Client()
         state = start_oauth(client, "/admin/__oauth__/")
-        with google_oauth_data({"email": "admin@example.com", "email_verified": True}):
+        with google_oauth_data(
+            client, {"email": "admin@example.com", "email_verified": True}
+        ):
             response = client.get(f"/admin/__oauth__/?code=bla&state={state}")
         self.assertRedirects(response, "/admin/")
 
@@ -202,7 +220,9 @@ class Test(TestCase):
     def test_admin_oauth_nomatch(self):
         client = Client()
         state = start_oauth(client, "/admin/__oauth__/")
-        with google_oauth_data({"email": "bla@example.org", "email_verified": True}):
+        with google_oauth_data(
+            client, {"email": "bla@example.org", "email_verified": True}
+        ):
             response = client.get(f"/admin/__oauth__/?code=bla&state={state}")
 
         # We are not authenticated
@@ -228,7 +248,9 @@ class Test(TestCase):
         client = Client()
         state = start_oauth(client, "/admin/__oauth__/")
         with (
-            google_oauth_data({"email": "bla@example.org", "email_verified": True}),
+            google_oauth_data(
+                client, {"email": "bla@example.org", "email_verified": True}
+            ),
             self.assertLogs("authlib.admin_oauth", level="WARNING") as logs,
         ):
             response = client.get(f"/admin/__oauth__/?code=bla&state={state}")
@@ -257,7 +279,9 @@ class Test(TestCase):
         client = Client()
         state = start_oauth(client, "/admin/__oauth__/")
         with (
-            google_oauth_data({"email": "bla@example.org", "email_verified": True}),
+            google_oauth_data(
+                client, {"email": "bla@example.org", "email_verified": True}
+            ),
             self.assertLogs("authlib.admin_oauth", level="WARNING") as logs,
         ):
             client.get(f"/admin/__oauth__/?code=bla&state={state}")
@@ -286,7 +310,7 @@ class Test(TestCase):
         client = Client()
         state = start_oauth(client, "/admin/__oauth__/")
         with google_oauth_data(
-            {"email": "newuser@example.com", "email_verified": True}
+            client, {"email": "newuser@example.com", "email_verified": True}
         ):
             response = client.get(f"/admin/__oauth__/?code=bla&state={state}")
         self.assertRedirects(response, "/admin/")
@@ -310,7 +334,9 @@ class Test(TestCase):
         )
         client = Client()
         state = start_oauth(client, "/admin/__oauth__/")
-        with google_oauth_data({"email": "user@example.com", "email_verified": True}):
+        with google_oauth_data(
+            client, {"email": "user@example.com", "email_verified": True}
+        ):
             response = client.get(f"/admin/__oauth__/?code=bla&state={state}")
         # We are not authenticated, inactive user exists
         self.assertRedirects(response, "/admin/login/")
@@ -347,7 +373,8 @@ class Test(TestCase):
                 state = start_oauth(client, "/admin/__oauth__/")
                 with (
                     google_oauth_data(
-                        {"email": email, "email_verified": True, "name": "New User"}
+                        client,
+                        {"email": email, "email_verified": True, "name": "New User"},
                     ),
                     warnings.catch_warnings(record=True) as caught,
                 ):
@@ -374,7 +401,9 @@ class Test(TestCase):
         client = Client()
         state = start_oauth(client, "/admin/__oauth__/")
         with (
-            google_oauth_data({"email": "user@example.com", "email_verified": True}),
+            google_oauth_data(
+                client, {"email": "user@example.com", "email_verified": True}
+            ),
             self.assertRaises(ImportError),
         ):
             client.get(f"/admin/__oauth__/?code=bla&state={state}")
@@ -461,12 +490,40 @@ class OAuth2Test(TestCase):
         self.assertEqual(params["response_type"], "code")
         self.assertEqual(params["redirect_uri"], "http://testserver/oauth/google/")
         self.assertEqual(params["scope"], "openid email profile")
+        self.assertEqual(params["code_challenge_method"], "S256")
+        self.assertIn("code_challenge", params)
+        self.assertIn("nonce", params)
+
+    def test_oauth2_id_token_checks(self):
+        cases = [
+            ({"iss": "accounts.google.com"}, None),
+            ({"iss": "https://evil.example.com"}, "unexpected issuer"),
+            ({"aud": "someone-else"}, "different client"),
+            ({"nonce": "forged"}, "different login"),
+        ]
+        for claims, error in cases:
+            with self.subTest(claims=claims):
+                User.objects.all().delete()
+                client = Client()
+                state = start_oauth(client, "/oauth/google/")
+                with google_oauth_data(
+                    client,
+                    {"email": "test5@example.com", "email_verified": True} | claims,
+                ):
+                    response = client.get(f"/oauth/google/?code=bla&state={state}")
+                messages = [str(m) for m in response.wsgi_request._messages]
+                if error:
+                    self.assertIn(error, messages[0])
+                    self.assertFalse(User.objects.exists())
+                else:
+                    self.assertEqual(messages, [])
+                    self.assertTrue(User.objects.exists())
 
     def test_oauth2_no_data(self):
         client = Client()
 
         state = start_oauth(client, "/oauth/google/")
-        with google_oauth_data({}):
+        with google_oauth_data(client, {}):
             response = client.get(f"/oauth/google/?code=bla&state={state}")
         self.assertRedirects(response, "/login/", fetch_redirect_response=False)
         messages = [str(m) for m in response.wsgi_request._messages]
@@ -476,7 +533,9 @@ class OAuth2Test(TestCase):
         client = Client()
 
         state = start_oauth(client, "/oauth/google/")
-        with google_oauth_data({"email": "test3@example.com", "email_verified": True}):
+        with google_oauth_data(
+            client, {"email": "test3@example.com", "email_verified": True}
+        ):
             response = client.get(f"/oauth/google/?code=bla&state={state}")
         self.assertRedirects(response, "/?login=1", fetch_redirect_response=False)
         messages = [str(m) for m in response.wsgi_request._messages]
@@ -489,7 +548,9 @@ class OAuth2Test(TestCase):
         client = Client()
 
         state = start_oauth(client, "/oauth/google/")
-        with google_oauth_data({"email": "test4@example.com", "email_verified": True}):
+        with google_oauth_data(
+            client, {"email": "test4@example.com", "email_verified": True}
+        ):
             response = client.get(f"/oauth/google/?code=bla&state={state}")
         self.assertRedirects(response, "/login/", fetch_redirect_response=False)
         messages = [str(m) for m in response.wsgi_request._messages]

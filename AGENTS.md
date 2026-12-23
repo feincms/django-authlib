@@ -58,8 +58,12 @@ Published to PyPI as `django-authlib`. Repo: feincms/django-authlib.
   Twitter aren't OpenID Connect and stay self-contained.
 - `authlib/oidc.py` — `OIDCClient`, a generic OpenID Connect client
   (discovery, PKCE, `nonce`, ID token claim checks). Configured by settings
-  (`OIDC_ISSUER`, ...) or subclass attributes; all per-login values live in
-  one dict under `session_key`, popped on the callback. `client.token`
+  (`OIDC_ISSUER`, ...) or subclass attributes; the values of
+  each pending login live under their own `state` in the dict at
+  `session_key`, popped on the callback (`store_pending_login()` /
+  `pop_pending_login()`; 002.lmvz.ch overrides them to use its cache).
+  Always pass a new `state` to `OAuth2Session.authorization_url()`, it reuses
+  the one from its constructor otherwise. `client.token`
   exposes the token response, but only after `validate_claims()` passed —
   for projects like 002.lmvz.ch which need the refresh/access token, not
   just `get_user_data()`'s email. The ID token's

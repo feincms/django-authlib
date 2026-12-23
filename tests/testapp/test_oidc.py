@@ -176,13 +176,55 @@ class OIDCTest(TestCase):
         _response, messages = self.callback(client, params)
         self.assertIn("No pending OAuth2 authorization request", messages[0])
 
+    def test_parallel_logins(self):
+        """Every tab finishes the login it started, in any order"""
+        client = Client()
+        first = self.start(client)
+        second = self.start(client)
+        self.assertNotEqual(first["state"], second["state"])
+
+        for params in (first, second):
+            token = self.mock_token(id_token=id_token(**valid_claims(params["nonce"])))
+            response, messages = self.callback(client, params)
+            self.assertEqual(messages, [])
+            self.assertEqual(response.status_code, 302)
+            verifier = parse_qs(token.last_request.text)["code_verifier"][0]
+            digest = hashlib.sha256(verifier.encode()).digest()
+            self.assertEqual(
+                base64.urlsafe_b64encode(digest).rstrip(b"=").decode(),
+                params["code_challenge"],
+            )
+
+    def test_state_of_another_browser(self):
+        params = self.start(Client())
+        client = Client()
+        self.start(client)
+        _response, messages = self.callback(client, params)
+        self.assertIn("No pending OAuth2 authorization request", messages[0])
+
+    def test_abandoned_logins_are_dropped(self):
+        client = Client()
+        states = [self.start(client)["state"] for _ in range(12)]
+        self.assertEqual(
+            list(client.session[OIDC_OAUTH_STATE_SESSION_KEY]), states[-10:]
+        )
+
     def test_pending_request_from_older_release(self):
-        # Releases before PKCE and nonce stored the bare state.
-        request = RequestFactory().get("/oauth/oidc/?code=bla&state=abc")
-        request.session = SessionStore()
-        request.session[OIDC_OAUTH_STATE_SESSION_KEY] = "abc"
-        with self.assertRaisesRegex(ValueError, "No pending"):
-            ExampleOIDCClient(request).get_user_data()
+        for pending in (
+            # Before PKCE and nonce: the bare state.
+            "abc",
+            # Before parallel logins: the values of the only login.
+            {"state": "abc", "code_verifier": "v", "nonce": "n"},
+        ):
+            for state in ("abc", "nonce"):
+                with self.subTest(pending=pending, state=state):
+                    request = RequestFactory().get(
+                        f"/oauth/oidc/?code=bla&state={state}"
+                    )
+                    request.session = SessionStore()
+                    request.session[OIDC_OAUTH_STATE_SESSION_KEY] = pending
+                    with self.assertRaisesRegex(ValueError, "No pending"):
+                        ExampleOIDCClient(request).get_user_data()
 
     def test_discovery_issuer_mismatch(self):
         self.discovery = self.mocker.get(
@@ -246,7 +288,7 @@ class OIDCTest(TestCase):
                 f"/oauth/oidc/?code=bla&state={params['state']}"
             )
             callback_request.session = request.session
-            request.session[OIDC_OAUTH_STATE_SESSION_KEY] = pending
+            request.session[OIDC_OAUTH_STATE_SESSION_KEY] = dict(pending)
             return ExampleOIDCClient(callback_request)
 
         # Not exposed when the ID token is rejected.

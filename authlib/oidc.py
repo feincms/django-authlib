@@ -40,6 +40,9 @@ class OIDCClient:
     the token endpoint over TLS, which OpenID Connect Core 3.1.3.7 accepts
     in place of the signature. Its claims are checked. Never store the token
     and use it later; that would require verifying the signature.
+
+    Several logins may be pending at the same time, e.g. when a browser
+    restores multiple tabs; each is stored under its own ``state``.
     """
 
     issuer = getattr(settings, "OIDC_ISSUER", None)
@@ -54,6 +57,9 @@ class OIDCClient:
     token_url = None
 
     session_key = OIDC_OAUTH_STATE_SESSION_KEY
+    # The oldest pending logins are dropped so that abandoned ones don't pile
+    # up in the session.
+    max_pending_logins = 10
     discovery_timeout = 3600
     # Seconds to wait for the provider, for the discovery document and the
     # token exchange alike. Without one, a provider which accepts connections
@@ -70,20 +76,55 @@ class OIDCClient:
         self._request = request
         # Popped (not just read) so that the values of an authorization
         # request can only ever be used to validate a single callback.
-        # Anything but a dict was written by a release before PKCE and nonce
-        # and is treated as missing.
-        pending = request.session.pop(self.session_key, None)
-        self._pending = pending if isinstance(pending, dict) else None
+        state = request.GET.get("state")
+        self._pending = self.pop_pending_login(state) if state else None
         self._session = OAuth2Session(
             self.client_id,
             scope=self.scope,
             redirect_uri=request.build_absolute_uri("."),
-            state=self._pending["state"] if self._pending else None,
+            state=state if self._pending else None,
         )
         self._login_hint = login_hint
         self._authorization_params = dict(authorization_params or {})
         # The token response, once get_user_data() validated it.
         self.token = None
+
+    def generate_state(self):
+        """Return a new, unguessable ``state`` for an authorization request"""
+        return secrets.token_urlsafe(32)
+
+    def store_pending_login(self, state, pending):
+        """Remember the values which the callback for ``state`` needs
+
+        Requests which run at the same time may overwrite each other's session
+        data. Override this method and ``pop_pending_login()`` to store the
+        values elsewhere, e.g. in a cache shared by all processes. They have to
+        stay bound to the visitor's browser: a ``state`` which is accepted from
+        any browser doesn't protect against CSRF.
+        """
+        logins = self._get_pending_logins()
+        logins[state] = pending
+        self._request.session[self.session_key] = dict(
+            list(logins.items())[-self.max_pending_logins :]
+        )
+
+    def pop_pending_login(self, state):
+        """Return and forget the values for ``state``, ``None`` if unknown"""
+        logins = self._get_pending_logins()
+        if (pending := logins.pop(state, None)) is not None:
+            self._request.session[self.session_key] = logins
+        return pending
+
+    def _get_pending_logins(self):
+        logins = self._request.session.get(self.session_key)
+        if not isinstance(logins, dict):
+            return {}
+        # Earlier releases stored a single login's values (strings) directly.
+        return {
+            state: pending
+            for state, pending in logins.items()
+            if isinstance(pending, dict)
+        }
 
     def get_configuration(self):
         """Return the provider's discovery document, cached"""
@@ -117,24 +158,24 @@ class OIDCClient:
         code_verifier, code_challenge = _pkce_pair()
         nonce = secrets.token_urlsafe(32)
         self._authorization_params.setdefault("login_hint", self._login_hint)
+        # Passed explicitly: OAuth2Session would reuse the state it knows.
         authorization_url, state = self._session.authorization_url(
             self.get_authorization_base_url(),
+            state=self.generate_state(),
             code_challenge=code_challenge,
             code_challenge_method="S256",
             nonce=nonce,
             **self._authorization_params,
         )
-        self._request.session[self.session_key] = {
-            "state": state,
-            "code_verifier": code_verifier,
-            "nonce": nonce,
-        }
+        self.store_pending_login(
+            state, {"code_verifier": code_verifier, "nonce": nonce}
+        )
         return authorization_url
 
     def get_user_data(self):
         if not self._pending:
             # No (or an already consumed) authorization request is pending
-            # for this session -- refuse to proceed instead of silently
+            # for this state and session -- refuse to proceed instead of silently
             # skipping CSRF state validation.
             raise ValueError("No pending OAuth2 authorization request found.")
 

@@ -51,7 +51,9 @@ def google_oauth_data(client, data):
     the claims a valid response for the login pending in ``client``'s
     session carries (issuer, audience, expiry, nonce).
     """
-    pending = client.session.get(GOOGLE_OAUTH_STATE_SESSION_KEY) or {}
+    logins = client.session.get(GOOGLE_OAUTH_STATE_SESSION_KEY) or {}
+    # The most recently started login.
+    pending = list(logins.values())[-1] if logins else {}
     data = {
         "iss": "https://accounts.google.com",
         "aud": settings.GOOGLE_CLIENT_ID,
@@ -616,7 +618,7 @@ class MicrosoftOAuth2Test(TestCase):
 
     def _start(self, client):
         state = start_oauth(client, "/oauth/microsoft/")
-        self.nonce = client.session[MICROSOFT_OAUTH_STATE_SESSION_KEY]["nonce"]
+        self.nonce = client.session[MICROSOFT_OAUTH_STATE_SESSION_KEY][state]["nonce"]
         return state
 
     def _authorized_client(self, code="test_code"):
@@ -627,8 +629,9 @@ class MicrosoftOAuth2Test(TestCase):
         """
         start_request = self._create_request("/oauth/microsoft/")
         MicrosoftOAuth2Client(start_request).get_authentication_url()
-        pending = start_request.session[MICROSOFT_OAUTH_STATE_SESSION_KEY]
-        state = pending["state"]
+        ((state, pending),) = start_request.session[
+            MICROSOFT_OAUTH_STATE_SESSION_KEY
+        ].items()
         self.nonce = pending["nonce"]
 
         callback_request = self._create_request(

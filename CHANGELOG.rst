@@ -5,6 +5,16 @@ Change log
 Next version
 ============
 
+- Fixed OpenID Connect logins (including Google and Microsoft) which are
+  started in several tabs at once. The second login reused the ``state`` of the
+  first but replaced its PKCE verifier, so the provider rejected the first one
+  ("PKCE verification failed"). Every login has its own ``state`` now and is
+  stored separately. Logins started before the upgrade fail once and have to be
+  restarted.
+- Added ``OIDCClient.store_pending_login()`` and ``pop_pending_login()``, which
+  can be overridden to keep pending logins outside of the session, and
+  ``generate_state()``.
+
 0.24a2 (2026-12-10)
 ===================
 

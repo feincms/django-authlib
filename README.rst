@@ -96,6 +96,11 @@ email address is only used when the ``email_verified`` claim is true; override
 ``get_user_data_from_claims()`` to change that. Refresh tokens and logging out
 at the provider aren't supported.
 
+Pending logins are kept in the session, up to ``max_pending_logins`` (10) of
+them. Requests running at the same time may overwrite each other's session
+data; override ``store_pending_login()`` and ``pop_pending_login()`` to keep
+them elsewhere, bound to the visitor's browser.
+
 The Google and Microsoft clients are subclasses of ``OIDCClient``, so the same
 applies to them.
 

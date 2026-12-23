@@ -204,9 +204,9 @@ class OIDCTest(TestCase):
 
     def test_abandoned_logins_are_dropped(self):
         client = Client()
-        states = [self.start(client)["state"] for _ in range(12)]
+        states = [self.start(client)["state"] for _ in range(7)]
         self.assertEqual(
-            list(client.session[OIDC_OAUTH_STATE_SESSION_KEY]), states[-10:]
+            list(client.session[OIDC_OAUTH_STATE_SESSION_KEY]), states[-5:]
         )
 
     def test_pending_request_from_older_release(self):

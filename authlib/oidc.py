@@ -16,7 +16,8 @@ OIDC_OAUTH_STATE_SESSION_KEY = "oidc-oauth-state"
 
 def _pkce_pair():
     """Return an RFC 7636 ``(verifier, challenge)`` pair for ``S256``."""
-    verifier = secrets.token_urlsafe(64)
+    # 32 random bytes, as recommended by RFC 7636, section 4.1
+    verifier = secrets.token_urlsafe(32)
     digest = hashlib.sha256(verifier.encode("ascii")).digest()
     challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
     return verifier, challenge
@@ -58,8 +59,9 @@ class OIDCClient:
 
     session_key = OIDC_OAUTH_STATE_SESSION_KEY
     # The oldest pending logins are dropped so that abandoned ones don't pile
-    # up in the session.
-    max_pending_logins = 10
+    # up in the session. Sessions may be stored in a cookie, which browsers
+    # limit to about 4 KB.
+    max_pending_logins = 5
     discovery_timeout = 3600
     # Seconds to wait for the provider, for the discovery document and the
     # token exchange alike. Without one, a provider which accepts connections

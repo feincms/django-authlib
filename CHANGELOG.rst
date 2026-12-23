@@ -5,6 +5,9 @@ Change log
 Next version
 ============
 
+0.24a3 (2026-12-23)
+===================
+
 - Fixed OpenID Connect logins (including Google and Microsoft) which are
   started in several tabs at once. The second login reused the ``state`` of the
   first but replaced its PKCE verifier, so the provider rejected the first one
